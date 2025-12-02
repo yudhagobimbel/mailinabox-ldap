@@ -69,6 +69,19 @@ chmod +x /usr/local/bin/mailinabox
 # STORAGE_ROOT.
 source setup/questions.sh
 
+# Ask what type of installation the user wants:
+# - full: Complete Mail-in-a-Box with local LDAP (default)
+# - mail-only: Mail server using remote LDAP
+# - ldap-only: Standalone LDAP server only
+source setup/ldap-questions.sh
+ask_install_type
+
+# For mail-only installations, gather remote LDAP configuration
+if [ "$INSTALL_TYPE" == "mail-only" ]; then
+    ask_remote_ldap_details
+    ask_service_account_passwords
+fi
+
 # Run some network checks to make sure setup on this machine makes sense.
 # Skip on existing installs since we don't want this to block the ability to
 # upgrade, and these checks are also in the control panel status checks.
@@ -122,86 +135,141 @@ PRIVATE_IP=$PRIVATE_IP
 PRIVATE_IPV6=$PRIVATE_IPV6
 MTA_STS_MODE=${DEFAULT_MTA_STS_MODE:-enforce}
 LOCAL_MODS_DIR=$LOCAL_MODS_DIR
-FEATURE_NEXTCLOUD=${DEFAULT_FEATURE_NEXTCLOUD:-true}
-FEATURE_MUNIN=${DEFAULT_FEATURE_MUNIN:-true}
+FEATURE_NEXTCLOUD=${DEFAULT_FEATURE_NEXTCLOUD:-false}
+FEATURE_MUNIN=${DEFAULT_FEATURE_MUNIN:-false}
+INSTALL_TYPE=$INSTALL_TYPE
 EOF
 
-# Start service configuration.
+# Start service configuration based on installation type
 source setup/system.sh
 source setup/ssl.sh
-source setup/dns.sh
-source setup/ldap.sh
-source setup/mail-postfix.sh
-source setup/mail-dovecot.sh
-source setup/mail-users.sh
-source setup/dkim.sh
-source setup/spamassassin.sh
-source setup/web.sh
-source setup/webmail.sh
-source setup/nextcloud.sh
-source setup/zpush.sh
-source setup/management.sh
-source setup/management-capture.sh
-source setup/munin.sh
 
-# Wait for the management daemon to start...
-wait_for_management_daemon progress forever
+if [ "$INSTALL_TYPE" == "ldap-only" ]; then
+    # LDAP-only installation
+    echo "Installing LDAP server only..."
+    source setup/ldap.sh
+    source setup/ldap-server.sh
+else
+    # Full or mail-only installation
+    source setup/dns.sh
+    
+    if [ "$INSTALL_TYPE" == "mail-only" ]; then
+        # Mail-only: Configure remote LDAP connection
+        echo "Configuring mail server with remote LDAP..."
+        source setup/ldap-remote.sh
+    else
+        # Full installation: Local LDAP
+        source setup/ldap.sh
+    fi
 
-# ...and then have it write the DNS and nginx configuration files and start those
-# services.
-tools/dns_update
-tools/web_update
-
-# Give fail2ban another restart. The log files may not all have been present when
-# fail2ban was first configured, but they should exist now.
-restart_service fail2ban
-
-# If there aren't any mail users yet, create one.
-source setup/firstuser.sh
-
-# Register with Let's Encrypt, including agreeing to the Terms of Service.
-# We'd let certbot ask the user interactively, but when this script is
-# run in the recommended curl-pipe-to-bash method there is no TTY and
-# certbot will fail if it tries to ask.
-if [ -z "${SKIP_CERTBOT:-}" ] && [ ! -d "$STORAGE_ROOT/ssl/lets_encrypt/accounts/acme-v02.api.letsencrypt.org/" ]; then
-echo
-echo "-----------------------------------------------"
-echo "Mail-in-a-Box uses Let's Encrypt to provision free SSL/TLS certificates"
-echo "to enable HTTPS connections to your box. We're automatically"
-echo "agreeing you to their subscriber agreement. See https://letsencrypt.org."
-echo
-certbot register --register-unsafely-without-email --agree-tos --config-dir "$STORAGE_ROOT/ssl/lets_encrypt"
+    source setup/mail-postfix.sh
+    source setup/mail-dovecot.sh
+    source setup/mail-users.sh
+    source setup/dkim.sh
+    source setup/spamassassin.sh
+    source setup/web.sh
+    source setup/webmail.sh
+    source setup/nextcloud.sh
+    source setup/zpush.sh
+    source setup/management.sh
+    source setup/management-capture.sh
+    source setup/munin.sh
 fi
 
-#
-# Setup mods
-source setup/setupmods.sh
-
-# Done.
-echo
-echo "-----------------------------------------------"
-echo
-echo "Your Mail-in-a-Box is running."
-echo
-echo "Please log in to the control panel for further instructions at:"
-echo
-if management/status_checks.py --check-primary-hostname; then
-	# Show the nice URL if it appears to be resolving and has a valid certificate.
-	echo "https://$PRIMARY_HOSTNAME/admin"
-	echo
-	echo "If you have a DNS problem put the box's IP address in the URL"
-	echo "(https://$PUBLIC_IP/admin) but then check the TLS fingerprint:"
-	openssl x509 -in "$STORAGE_ROOT/ssl/ssl_certificate.pem" -noout -fingerprint -sha256\
-        	| sed "s/SHA256 Fingerprint=//i"
+# Post-installation steps based on installation type
+if [ "$INSTALL_TYPE" == "ldap-only" ]; then
+    # LDAP-only: Just show completion message
+    echo
+    echo "-----------------------------------------------"
+    echo
+    echo "Your LDAP server is running."
+    echo
+    echo "LDAP Configuration:"
+    echo "  Server URL: ldap://$PRIMARY_HOSTNAME:389/ or ldaps://$PRIMARY_HOSTNAME:636/"
+    echo "  Base DN: dc=mailinabox"
+    echo "  Admin DN: cn=admin,dc=mailinabox"
+    echo
+    echo "Service account credentials are stored in:"
+    echo "  $STORAGE_ROOT/ldap/miab_ldap.conf"
+    echo
+    echo "To configure a remote mail server, copy the credentials from"
+    echo "miab_ldap.conf to use during mail server setup."
+    echo
 else
-	echo "https://$PUBLIC_IP/admin"
-	echo
-	echo "You will be alerted that the website has an invalid certificate. Check that"
-	echo "the certificate fingerprint matches:"
-	echo
-	openssl x509 -in "$STORAGE_ROOT/ssl/ssl_certificate.pem" -noout -fingerprint -sha256\
-        	| sed "s/SHA256 Fingerprint=//i"
-	echo
-	echo "Then you can confirm the security exception and continue."
-	echo
+    # Full or mail-only installation
+
+    # Wait for the management daemon to start...
+    wait_for_management_daemon progress forever
+
+    # ...and then have it write the DNS and nginx configuration files and start those
+    # services.
+    tools/dns_update
+    tools/web_update
+
+    # Give fail2ban another restart. The log files may not all have been present when
+    # fail2ban was first configured, but they should exist now.
+    restart_service fail2ban
+
+    # If there aren't any mail users yet, create one.
+    # Skip for mail-only since users are managed on LDAP server
+    if [ "$INSTALL_TYPE" != "mail-only" ]; then
+        source setup/firstuser.sh
+    fi
+
+    # Register with Let's Encrypt, including agreeing to the Terms of Service.
+    # We'd let certbot ask the user interactively, but when this script is
+    # run in the recommended curl-pipe-to-bash method there is no TTY and
+    # certbot will fail if it tries to ask.
+    if [ -z "${SKIP_CERTBOT:-}" ] && [ ! -d "$STORAGE_ROOT/ssl/lets_encrypt/accounts/acme-v02.api.letsencrypt.org/" ]; then
+    echo
+    echo "-----------------------------------------------"
+    echo "Mail-in-a-Box uses Let's Encrypt to provision free SSL/TLS certificates"
+    echo "to enable HTTPS connections to your box. We're automatically"
+    echo "agreeing you to their subscriber agreement. See https://letsencrypt.org."
+    echo
+    certbot register --register-unsafely-without-email --agree-tos --config-dir "$STORAGE_ROOT/ssl/lets_encrypt"
+    fi
+
+    #
+    # Setup mods
+    source setup/setupmods.sh
+
+    # Done.
+    echo
+    echo "-----------------------------------------------"
+    echo
+    if [ "$INSTALL_TYPE" == "mail-only" ]; then
+        echo "Your Mail-in-a-Box (mail server) is running."
+        echo
+        echo "This mail server is configured to use remote LDAP at:"
+        echo "  $LDAP_URL"
+        echo
+        echo "User management must be done on the LDAP server."
+        echo
+    else
+        echo "Your Mail-in-a-Box is running."
+        echo
+    fi
+    echo "Please log in to the control panel for further instructions at:"
+    echo
+    if management/status_checks.py --check-primary-hostname; then
+        # Show the nice URL if it appears to be resolving and has a valid certificate.
+        echo "https://$PRIMARY_HOSTNAME/admin"
+        echo
+        echo "If you have a DNS problem put the box's IP address in the URL"
+        echo "(https://$PUBLIC_IP/admin) but then check the TLS fingerprint:"
+        openssl x509 -in "$STORAGE_ROOT/ssl/ssl_certificate.pem" -noout -fingerprint -sha256\
+            | sed "s/SHA256 Fingerprint=//i"
+    else
+        echo "https://$PUBLIC_IP/admin"
+        echo
+        echo "You will be alerted that the website has an invalid certificate. Check that"
+        echo "the certificate fingerprint matches:"
+        echo
+        openssl x509 -in "$STORAGE_ROOT/ssl/ssl_certificate.pem" -noout -fingerprint -sha256\
+            | sed "s/SHA256 Fingerprint=//i"
+        echo
+        echo "Then you can confirm the security exception and continue."
+        echo
+    fi
 fi
