@@ -76,14 +76,10 @@ source setup/questions.sh
 source setup/ldap-questions.sh
 ask_install_type
 
-echo "Selected installation type: $INSTALL_TYPE"
-
 # For mail-only installations, gather remote LDAP configuration
 if [ "$INSTALL_TYPE" == "mail-only" ]; then
-    echo "Gathering remote LDAP configuration..."
     ask_remote_ldap_details
     ask_service_account_passwords
-    echo "Remote LDAP configuration complete"
 fi
 
 # Run some network checks to make sure setup on this machine makes sense.

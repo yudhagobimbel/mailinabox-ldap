@@ -76,13 +76,11 @@ ask_remote_ldap_details() {
             LDAP_SERVER_TLS="no"
             # Ask about STARTTLS
             if [ -z "${LDAP_SERVER_STARTTLS:-}" ]; then
+                # Use || true to prevent script exit on "No" selection
                 dialog --clear --title "LDAP STARTTLS" \
-                    --yesno "Do you want to use STARTTLS for the LDAP connection?" 7 50
-                if [ $? -eq 0 ]; then
-                    LDAP_SERVER_STARTTLS="yes"
-                else
-                    LDAP_SERVER_STARTTLS="no"
-                fi
+                    --yesno "Do you want to use STARTTLS for the LDAP connection?" 7 50 \
+                    && LDAP_SERVER_STARTTLS="yes" \
+                    || LDAP_SERVER_STARTTLS="no"
             fi
         fi
 
@@ -181,15 +179,14 @@ ask_service_account_passwords() {
             # Ask for password if not set
             eval "current_pw=\"\${${pw_var}:-}\""
             if [ -z "$current_pw" ]; then
-                eval "current_dn=\"\${${dn_var}}\""
                 input_box "LDAP ${svc} Service Account Password" \
-                    "Enter the password for the ${svc} service account.\n\nDN: ${current_dn}\n\nPassword:" \
-                    "" \
-                    temp_password
-                if [ -z "$temp_password" ]; then
+                    "Enter the password for the ${svc} service account.\n\nDN: $(eval echo \"\$${dn_var}\")\n\nPassword:" \
+                    "${current_pw}" \
+                    "$pw_var"
+                eval "current_pw=\"\${${pw_var}:-}\""
+                if [ -z "$current_pw" ]; then
                     exit
                 fi
-                eval "${pw_var}=\"${temp_password}\""
             fi
         else
             eval "current_pw=\"\${${pw_var}:-}\""
