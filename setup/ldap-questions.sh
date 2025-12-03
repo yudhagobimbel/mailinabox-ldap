@@ -75,17 +75,15 @@ ask_remote_ldap_details() {
             LDAP_SERVER_TLS="no"
             # Ask about STARTTLS - handle both yes and no without error
             if [ -z "${LDAP_SERVER_STARTTLS:-}" ]; then
+                LDAP_SERVER_STARTTLS="no"
                 # Temporarily disable errexit for yesno dialog
                 set +e
                 dialog --clear --title "LDAP STARTTLS" \
                     --yesno "Do you want to use STARTTLS for the LDAP connection?" 7 60
-                local starttls_result=$?
-                set -e
-                if [ $starttls_result -eq 0 ]; then
+                if [ $? -eq 0 ]; then
                     LDAP_SERVER_STARTTLS="yes"
-                else
-                    LDAP_SERVER_STARTTLS="no"
                 fi
+                set -e
             fi
         fi
 
