@@ -65,20 +65,20 @@ EOF
 chmod 0640 "$MIAB_INTERNAL_CONF_FILE"
 
 # Test connection to remote LDAP server
-echo "Testing connection to remote LDAP server..."
+say_verbose "Testing connection to remote LDAP server at $LDAP_URL..."
 if ! ldapsearch -x -H "$LDAP_URL" -D "$LDAP_ADMIN_DN" -w "$LDAP_ADMIN_PASSWORD" -b "$LDAP_BASE" -s base "(objectClass=*)" dn >/dev/null 2>&1; then
-    echo ""
-    echo "WARNING: Could not connect to remote LDAP server at $LDAP_URL"
-    echo "Please verify:"
-    echo "  1. The LDAP server is running and accessible"
-    echo "  2. The LDAP URL is correct"
-    echo "  3. The admin credentials are correct"
-    echo "  4. Firewall rules allow connection on port $LDAP_SERVER_PORT"
-    echo ""
-    echo "Setup will continue, but mail services may not work until LDAP is accessible."
-    echo ""
+    say ""
+    say_warn "WARNING: Could not connect to remote LDAP server at $LDAP_URL"
+    say_warn "Please verify:"
+    say_warn "  1. The LDAP server is running and accessible"
+    say_warn "  2. The LDAP URL is correct"
+    say_warn "  3. The admin credentials are correct"
+    say_warn "  4. Firewall rules allow connection on port $LDAP_SERVER_PORT"
+    say_warn ""
+    say_warn "Setup will continue, but mail services may not work until LDAP is accessible."
+    say_warn ""
 else
-    echo "Successfully connected to remote LDAP server."
+    say_verbose "Successfully connected to remote LDAP server."
 fi
 
 # Configure LDAP client defaults
@@ -94,4 +94,4 @@ TLS_CACERT      /etc/ssl/certs/ca-certificates.crt
 TLS_REQCERT     allow
 EOF
 
-echo "Remote LDAP configuration complete."
+say "Remote LDAP configuration complete."

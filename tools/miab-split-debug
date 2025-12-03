@@ -1,0 +1,71 @@
+#!/bin/bash
+# Debug script to check split installation setup
+
+echo "========================================"
+echo "Mail-in-a-Box Split Installation Debug"
+echo "========================================"
+echo ""
+
+# Check /etc/mailinabox.conf
+echo "1. Checking /etc/mailinabox.conf..."
+if [ -f /etc/mailinabox.conf ]; then
+    echo "   ✓ File exists"
+    INSTALL_TYPE=$(grep "^INSTALL_TYPE=" /etc/mailinabox.conf | cut -d'=' -f2)
+    echo "   INSTALL_TYPE=$INSTALL_TYPE"
+else
+    echo "   ✗ File not found!"
+    exit 1
+fi
+echo ""
+
+# Check LDAP configuration for mail-only
+if [ "$INSTALL_TYPE" = "mail-only" ]; then
+    echo "2. Checking remote LDAP configuration..."
+    if [ -f /home/user-data/ldap/miab_ldap.conf ]; then
+        echo "   ✓ miab_ldap.conf exists"
+        echo ""
+        echo "   Configuration:"
+        grep "LDAP_URL\|LDAP_SERVER\|LDAP_ADMIN_DN\|LDAP_DOVECOT_DN\|LDAP_POSTFIX_DN" /home/user-data/ldap/miab_ldap.conf | grep -v PASSWORD
+        echo ""
+    else
+        echo "   ✗ miab_ldap.conf not found!"
+    fi
+
+    echo "3. Testing LDAP connection..."
+    source /home/user-data/ldap/miab_ldap.conf 2>/dev/null
+    if ldapsearch -x -H "$LDAP_URL" -D "$LDAP_ADMIN_DN" -w "$LDAP_ADMIN_PASSWORD" -b "$LDAP_BASE" -s base "(objectClass=*)" dn >/dev/null 2>&1; then
+        echo "   ✓ Connected successfully to $LDAP_URL"
+    else
+        echo "   ✗ Failed to connect to $LDAP_URL"
+        echo "   Make sure:"
+        echo "     - Remote LDAP server is running"
+        echo "     - Firewall allows connection on port $LDAP_SERVER_PORT"
+        echo "     - Credentials are correct"
+    fi
+    echo ""
+fi
+
+# Check services
+echo "4. Checking services..."
+for service in postfix dovecot nginx; do
+    if systemctl is-active --quiet $service; then
+        echo "   ✓ $service is running"
+    else
+        echo "   ✗ $service is not running"
+    fi
+done
+echo ""
+
+# Check management daemon
+echo "5. Checking management daemon..."
+if systemctl is-active --quiet mailinabox; then
+    echo "   ✓ mailinabox is running"
+else
+    echo "   ✗ mailinabox is not running"
+    echo "   Try: sudo systemctl restart mailinabox"
+fi
+echo ""
+
+echo "========================================"
+echo "Debug complete"
+echo "========================================"
